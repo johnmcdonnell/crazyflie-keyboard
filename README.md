@@ -1,71 +1,94 @@
 # Crazyflie keyboard controller
 
-A macOS keyboard controller for the brushed Crazyflie 2.1 with Crazyradio 2.0. Practice mode works without hardware. Live mode includes voltage alerts, flight status, motor feedback, a guarded reset and local recording.
+I had a Crazyflie 2.1, a Crazyradio 2.0 and a Mac, but no gamepad. I wanted to see how far I could get with just the keyboard.
 
-## Setup
+This Python app lets you practice the controls offline, check the drone’s attitude, and fly manually. The live view shows battery voltage, flight status and motor commands alongside your keyboard input.
 
-From the repository root with [uv](https://docs.astral.sh/uv/) installed, run
+> [!WARNING]
+> **Experimental flight software.** Releasing Space, pressing Esc or switching windows requests an immediate motor cut. In the air, the drone can fall. A lost radio link can prevent the stop command from arriving. There is no automatic hover or landing. Start in practice mode and remove the propellers for bench checks.
+
+![Practice window showing throttle, tilt and keyboard controls](docs/practice.png)
+
+## Try it without a drone
+
+The tested setup uses macOS, Python 3.14, [uv](https://docs.astral.sh/uv/), pygame-ce and Bitcraze’s [Crazyflie Python library](https://github.com/bitcraze/crazyflie-lib-python).
 
 ```sh
+git clone https://github.com/johnmcdonnell/crazyflie-keyboard.git
+cd crazyflie-keyboard
 uv venv --python 3.14
 uv pip install -r requirements.txt
-.venv/bin/python -m unittest discover -s tests
 .venv/bin/python controller.py
 ```
 
-The tests use simulated hardware. The last command opens practice mode. After setup, either macOS launcher works from Finder. Recordings and radio caches stay in the ignored local `work/` directory.
+Practice mode shows what your keys would command. It never opens the radio or simulates the drone’s motion. Try pressing **Enter**, holding **Space** and tapping **↑**. Notice that releasing **↑** holds the throttle. Releasing **Space** resets it to zero.
 
-## Before flying
+After setup, double-click **Start Keyboard Controller.command** in Finder. Choose **P** for practice (the default) or **L** for live radio.
 
-For the motors-off sensor check, close any flight controller and double-click **Check Attitude.command**. This connects in read-only mode: flight keys cannot enable output, no nonzero flight commands are sent, and no parameters are changed. The radio library sends zero thrust when closing the link. Remove props before handling; start the drone still on a level surface. Watch the large roll/pitch readings while gently tilting nose up/down and then side to side, returning level between movements. Interpret readings only while telemetry is fresh. Motor drive should remain zero. Close the window when done; telemetry is saved under `work/`. This tests attitude reporting, not lift or position hold.
-
-For your stock brushed Crazyflie 2.1 and Crazyradio 2.0. Double-click **Start Keyboard Controller.command** and select P for practice or L for live radio. Practice never opens the radio. Close other Crazyflie clients before live use.
-
-First exercise the controls in practice, then check live motor response with the propellers removed. In live mode, wait for fresh battery telemetry. Press Enter with all control keys released, then hold Space. Only then can UP increase thrust. The front of the drone must point away from you for the WASD directions to match your view.
+## Controls
 
 | Key | Action |
 | --- | --- |
-| Enter | Enable output, with all flight keys released |
-| Hold Space | Allow motor output |
-| Up / Down | Increase / decrease thrust, 12 percentage points per second |
-| W / S | Tilt forward / backward, 8 degrees |
-| A / D | Tilt left / right, 8 degrees |
-| Q / E | Turn left / right, 60 degrees per second |
-| Release Space / Escape | Cut motors and disable output |
+| Enter | Enable app output with all flight keys released |
+| Hold Space | Allow output while held |
+| ↑ / ↓ | Raise or lower throttle by 12 percentage points per second |
+| W / S | Pitch forward or backward by 8° |
+| A / D | Roll left or right by 8° |
+| Q / E | Turn left or right at 60° per second |
+| Release Space or press Esc | Cut motors and disable output |
 
-Releasing the throttle keys holds the current thrust. Releasing WASD or Q/E commands level attitude or zero yaw rate, which does **not** stop horizontal drift. Thrust is capped at 65% of the 16-bit command scale; this is not a measurement of motor power or lift. There is no automatic takeoff, hover, or landing. Lower thrust gradually to descend; release Space after touching down. Emergency cut in the air causes a fall.
+Directions are relative to the drone. Start with its nose pointing away from you. Releasing the tilt keys commands level attitude, so the drone can keep drifting. Throttle is capped at 65% of the command range. That percentage does not measure lift. To land, lower throttle gradually and release Space after touchdown.
 
-Focus loss, window closing, UI input older than 200 ms, or telemetry older than 1 second disables output. A sender-side timeout requires restarting the app. A broken radio link can prevent stop commands from reaching the drone; firmware link-loss behavior still applies. Do not rely on a Mac application as a hard real-time safety system.
+## Connect a Crazyflie
 
-The connection checks stock attitude/rate modes without changing firmware parameters. An unsupported configuration is refused. The app does not flash firmware or configure autonomous positioning.
+The hardware used here was a stock brushed Crazyflie 2.1 without decks and a Crazyradio 2.0. Close other radio clients first. Start with the drone still and level.
 
-The app now reads the drone's actual flight-permission flags and inhibits controls while locked, crashed, tumbled, or not ready to fly. A locked drone needs a power-cycle while stationary and level, followed by restarting the controller. The bottom of the window shows motor feedback from the drone; the throttle bar shows your requested thrust, not proof that motors are turning. Physical inspection is still needed after a collision.
+| Mode | Command |
+| --- | --- |
+| Read-only attitude check | `.venv/bin/python controller.py --monitor` |
+| Live keyboard control | `.venv/bin/python controller.py --live` |
 
-This controller uses the stock brushed 2.1's automatic firmware arming. Enter enables output in the application; it does not change firmware arming. Motor cut sends a stop followed by zero-thrust commands. After any active control, quitting maintains zero thrust for 2.5 seconds before closing the link, allowing the firmware's flying-state timer to expire. It does not send a disarm request while the firmware may still consider itself airborne. Original diagnostic errors are preserved when cleanup closes the radio.
+The default URI is `radio://0/80/2M/E7E7E7E7E7`. Use `--uri` to select a different address.
 
-Live sessions continuously save a timestamped `work/flight-stream-*.jsonl` file through a separate writer thread, flushed and synced every 0.5 seconds. An abrupt exit can lose the last unflushed samples, but earlier samples remain readable; a partial final line can be ignored. The UI displays the persisted record count and any recording error. Queue overflow is explicitly reported. Disk work never runs in the radio/control loop.
+1. With the propellers removed, open **Check Attitude.command** or run the monitor command. Check for fresh telemetry, near-zero roll and pitch on a level surface, and zero motor commands. Close the monitor before opening live mode.
+2. In live mode, check the battery and flight status. Test the controls with the props still off. The motor readouts show onboard drive commands, not measured RPM.
+3. Before handling the drone, power it down. Use a clear area away from people for flight. Keep the controller window focused.
 
-Four timestamped telemetry blocks arrive at 20 Hz: attitude/battery/flight flags/stabilizer thrust, motor drive, onboard targets, and controller outputs. Blocks are not perfectly simultaneous. Each successfully submitted commander call is recorded separately; this proves local submission, not reception by the drone. Configuration is recorded at connection. No position/height estimate is treated as measured floor clearance on this deckless drone. Motor-drive values are commands, not measured motor speed. Recording does not enable motor output.
+The app checks flight modes and supervisor flags. Enter enables output in the app. The stock firmware handles arming. Stale input (over 200 ms) or stale attitude telemetry (over one second) disables output. A sender timeout requires restarting the controller. Firmware link-loss behavior still applies.
 
-On close, the main thread also saves the recent in-memory samples as `work/keyboard-trace-*.json`, after waiting up to 10 seconds for stop and radio cleanup. `shutdown_complete` records whether the radio thread exited. This is a supplementary snapshot; use the continuous JSONL file for the complete session.
+### Battery alerts
 
-Run directly from this directory:
+**Land on the first warning.** Amber appears after one continuous second at or below 3.2 V. Red appears immediately at or below 3.0 V. The highest alert stays visible through voltage rebound until the radio session ends. Reconnecting clears the alert history. The warnings are visual only and never change throttle.
+
+<details>
+<summary>See the critical warning with simulated telemetry</summary>
+
+![Simulated critical battery warning showing LAND NOW](docs/battery-warning.png)
+
+</details>
+
+### After a fall
+
+Disable output with Esc. Power down and inspect the drone before continuing. If the radio link dropped, **Reconnect** restores the session without requesting a reboot.
+
+For a firmware lock, place the drone level and clear of obstructions. **Reset drone** requires disabled controls and fresh readings indicating that the drone is grounded, level and reporting zero motor drive. Select **Confirm reset** within eight seconds and stay clear of the props during startup. The app requests a firmware reboot and reconnects with output disabled. Verify fresh flight status afterward. If the drone remains locked, use its physical power button and reconnect.
+
+## Testing and flight logs
+
+John flew the keyboard controller on a real Crazyflie 2.1. The reset sequence was tested with a simulated radio. Battery alerts were checked against recorded flights. The automated tests run without a drone.
 
 ```sh
-.venv/bin/python controller.py          # practice
-.venv/bin/python controller.py --live   # radio
+.venv/bin/python -m unittest discover -s tests
 ```
 
-Default URI: `radio://0/80/2M/E7E7E7E7E7`. Override with `--uri` if needed. Dependencies in the local environment: cflib 0.1.34 and pygame-ce 2.5.8.
+Radio sessions record telemetry and configuration locally in `work/flight-stream-*.jsonl`. On close the app also writes a recent snapshot to `work/keyboard-trace-*.json`. The four telemetry streams run at 20 Hz and are sampled separately. A recorded command confirms local submission only. The app does not measure height or position.
 
-For short scripted indoor flights, start with the [Flow deck V2](https://www.bitcraze.io/products/flow-deck-v2/). It senses floor-relative motion and height; it is not an obstacle detector or an absolute room-position reference. A separate camera is unnecessary for this first step. Use a well-lit, textured, matt floor. Future scripts should run locally with the user supervising.
+Git ignores `work/`. Review any log excerpts for device details before sharing them.
 
-### Reset after a fall
+## Feedback and credits
 
-In live mode, press Esc to disable output. Inspect the drone, set it upright on a level surface, and stand clear of the props. Select **Reset drone** at the top right, then **Confirm reset** within eight seconds. Startup may briefly spin the motors. The controller closes the current log, requests a firmware reboot and opens a new radio session with output disabled. Wait for fresh telemetry and check flight status. A reset request does not prove the reboot succeeded.
+Flying a Crazyflie without a gamepad? [Open an issue](https://github.com/johnmcdonnell/crazyflie-keyboard/issues) and tell me what worked, what surprised you, or how you handle throttle on a keyboard. For bug reports, include your OS, Crazyflie model, firmware version and whether you can reproduce it in practice mode.
 
-Reset requires fresh grounded, level and zero motor readings. **Reconnect** restores a lost link without sending a reboot. If the drone is unreachable or remains locked, use its physical power button and reconnect. Practice and read-only modes cannot reset the drone.
+John McDonnell designed and flight-tested the controller. OpenAI Codex wrote most of the implementation and automated tests and helped analyze flight logs. This is an independent community project.
 
-### Battery warning
-
-In live mode the battery panel turns amber after one continuous second at or below 3.2 V, or red immediately at or below 3.0 V. Land promptly on the first warning. The highest alert stays visible for the rest of the radio session even if the voltage rebounds. Reconnecting starts a new session and clears the alert history. NO LIVE DATA means the current voltage is unknown. These visual alerts do not change throttle, land the drone, or prevent takeoff.
+[MIT License](LICENSE)
