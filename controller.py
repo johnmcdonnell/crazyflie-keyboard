@@ -90,6 +90,11 @@ def flight_status(info):
     return True, 'Drone permits flight'
 
 
+def battery_text(voltage, percent):
+    volts = f'{voltage:.2f} V'
+    return volts if percent is None else f'{percent}%  {volts}'
+
+
 @dataclass
 class BatteryWarning:
     # Warn on sustained low voltage or any critical sample. Keep the warning
@@ -205,6 +210,7 @@ class Radio:
         self.error = ''
         self.status = 'Connecting; motors disabled...'
         self.battery = None
+        self.battery_percent = None
         self.warning = BatteryWarning()
         self.attitude = (0.0, 0.0)
         self.telemetry_at = 0.0
@@ -244,6 +250,7 @@ class Radio:
 
     def telemetry(self, timestamp, data, logconf):
         self.battery = data['pm.vbat']
+        self.battery_percent = data.get('pm.batteryLevel')
         self.attitude = (data['stabilizer.roll'], data['stabilizer.pitch'])
         self.supervisor_info = int(data['supervisor.info'])
         self.grounded = data['sys.isFlying'] == 0 and data['stabilizer.thrust'] == 0
@@ -310,6 +317,8 @@ class Radio:
             log = LogConfig(name='Keyboard telemetry', period_in_ms=50)
             for name in ['pm.vbat', 'stabilizer.roll', 'stabilizer.pitch', 'stabilizer.yaw', 'stabilizer.thrust']:
                 log.add_variable(name, 'float')
+            if 'batteryLevel' in cf.log.toc.toc.get('pm', {}):
+                log.add_variable('pm.batteryLevel')
             log.add_variable('supervisor.info', 'uint16_t')
             log.add_variable('sys.isFlying', cf.log.toc.toc['sys']['isFlying'].ctype)
             cf.log.add_config(log)
@@ -557,7 +566,7 @@ def main():
                 if radio.battery is not None:
                     text(f'ROLL   {radio.attitude[0]:+6.1f}°', 410, face=title)
                     text(f'PITCH  {radio.attitude[1]:+6.1f}°', 465, face=title)
-                    text(f'Battery {radio.battery:.2f} V', 525)
+                    text(f'Battery {battery_text(radio.battery, radio.battery_percent)}', 525)
                 fresh = radio.healthy()
                 text(radio.error or ('Telemetry fresh' if fresh else 'Waiting for fresh telemetry — do not interpret readings'), 575,
                      '#64dcb7' if fresh else '#ffb86b', small)
@@ -597,7 +606,7 @@ def main():
             if args.live and radio:
                 level = radio.warning.level
                 fresh = radio.healthy()
-                value = f'{radio.battery:.2f} V' if fresh and radio.battery is not None else 'NO LIVE DATA'
+                value = battery_text(radio.battery, radio.battery_percent) if fresh and radio.battery is not None else 'NO LIVE DATA'
                 if level:
                     critical = level == 2
                     bg, fg = ('#b62037', '#ffffff') if critical else ('#ffbe56', '#111a29')
@@ -605,10 +614,10 @@ def main():
                     message = 'Do not take off. Check battery.' if fresh and radio.grounded else 'LAND NOW'
                 else:
                     bg, fg = '#203047', '#dbe6f5'
-                    heading, message = 'BATTERY', 'Live voltage' if fresh else 'Waiting for telemetry'
+                    heading, message = 'BATTERY', 'Live telemetry' if fresh else 'Waiting for telemetry'
                 pygame.draw.rect(screen, bg, (455, 117, 429, 78), border_radius=10)
                 text(heading, 126, fg, font, x=470)
-                reading = font.render(value, True, fg)
+                reading = small.render(value, True, fg)
                 screen.blit(reading, (868 - reading.get_width(), 126))
                 text(message, 159, fg, font, x=470)
             pygame.draw.rect(screen, '#26354b', (36, 207, 848, 32), border_radius=8)
@@ -633,7 +642,7 @@ def main():
             text(status[:100], 582, '#ffb86b' if radio and (radio.error or radio.recorder.error) else '#9badc5', small)
             if radio and radio.battery is not None:
                 freshness = 'fresh' if time.monotonic() - radio.telemetry_at < 1 else 'STALE'
-                text(f'Battery {radio.battery:.2f} V  /  attitude {radio.attitude[0]:+.1f}°, {radio.attitude[1]:+.1f}°  /  {freshness}', 610, face=small)
+                text(f'Battery {battery_text(radio.battery, radio.battery_percent)}  /  attitude {radio.attitude[0]:+.1f}°, {radio.attitude[1]:+.1f}°  /  {freshness}', 610, face=small)
             if radio and radio.motors is not None:
                 freshness = '' if time.monotonic() - radio.motors_at < 1 else ' (STALE)'
                 text('Motor feedback: ' + ' / '.join(str(v) for v in radio.motors) + freshness, 636, face=small)

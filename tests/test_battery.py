@@ -2,9 +2,14 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from controller import BatteryWarning
+from controller import BatteryWarning, battery_text
 
 class BatteryTests(unittest.TestCase):
+    def test_battery_text(self):
+        self.assertEqual(battery_text(3.8, 20), '20%  3.80 V')
+        self.assertEqual(battery_text(3.2, 0), '0%  3.20 V')
+        self.assertEqual(battery_text(3.8, None), '3.80 V')
+
     def test_low_duration_and_rebound(self):
         w = BatteryWarning()
         for i in range(20):

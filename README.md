@@ -2,7 +2,7 @@
 
 I had a Crazyflie 2.1, a Crazyradio 2.0 and a Mac, but no gamepad. I wanted to see how far I could get with just the keyboard.
 
-This Python app lets you practice the controls offline, check the drone’s attitude, and fly manually. The live view shows battery voltage, flight status and motor commands alongside your keyboard input.
+This Python app lets you practice the controls offline, check the drone’s attitude, and fly manually. The live view shows battery percentage and voltage, flight status and motor commands alongside your keyboard input.
 
 > [!WARNING]
 > **Experimental flight software.** Releasing Space, pressing Esc or switching windows requests an immediate motor cut. In the air, the drone can fall. A lost radio link can prevent the stop command from arriving. There is no automatic hover or landing. Start in practice mode and remove the propellers for bench checks.
@@ -24,6 +24,35 @@ uv pip install -r requirements.txt
 Practice mode shows what your keys would command. It never opens the radio or simulates the drone’s motion. Try pressing **Enter**, holding **Space** and tapping **↑**. Notice that releasing **↑** holds the throttle. Releasing **Space** resets it to zero.
 
 After setup, double-click **Start Keyboard Controller.command** in Finder. Choose **P** for practice (the default) or **L** for live radio.
+
+## Flow Bench · read-only hand test
+
+After setup, close other radio clients and open **Flow Bench.command** or run
+`.venv/bin/python flow_bench.py`. Use `--demo` for simulated data without a radio,
+`--target 1.0` for a one-meter route, or `--uri` for a different radio address.
+
+Remove propellers with power off before bench testing. Mark a six-foot route
+(1.8288 m by default) over a well-lit textured surface. Wait for LIVE. With the
+nose aligned to the route, press Space and hold still for five seconds. On
+green, move once to the finish mark within ten seconds. Hold there until saved.
+On macOS, listen for “Hold still”, “Move forward”, “Hold still” and “Done. Saved.” before returning. V toggles speech between runs. Check audio before moving.
+Space cancels. Esc closes. A telemetry gap over half a second cancels the run.
+
+Four synchronized plots show sampled sensor X/Y counts, surface quality
+(`motion.squal`, raw units, unavailable on some firmware), estimated velocity
+and displacement. The preview scrolls until the move cue. The plots freeze at
+the finish while the top indicators remain live. Velocity and displacement
+use the heading at the start of the plotted interval. Raw counts retain sensor
+axes. CSV velocity (`stateEstimate.vx`, `stateEstimate.vy`, m/s) stays in the
+estimator frame. Voltage, yaw and velocity use half precision to fit one log packet.
+
+The displacement plot rotates onboard XY estimates into the initial heading. It shows
+displacement, not distance traveled. Compare with the marked distance only
+if you completed the route. Turning, estimation drift and hand carrying can
+affect results. The 20 Hz CSV in `work/` includes host and drone timestamps,
+baseline, sampled raw flow deltas (not cumulative distance), height in mm,
+yaw in degrees, XY in meters and battery voltage. This window sends no motor,
+arming or reset commands. It does not change the firmware's arming state.
 
 ## Controls
 
@@ -57,6 +86,8 @@ The default URI is `radio://0/80/2M/E7E7E7E7E7`. Use `--uri` to select a differe
 The app checks flight modes and supervisor flags. Enter enables output in the app. The stock firmware handles arming. Stale input (over 200 ms) or stale attitude telemetry (over one second) disables output. A sender timeout requires restarting the controller. Firmware link-loss behavior still applies.
 
 ### Battery alerts
+
+Flow Bench and the controller show the firmware charge estimate (`pm.batteryLevel`) beside voltage when available. The estimate can rebound after landing. Older firmware falls back to voltage alone. Flow Bench saves the estimate in its CSV.
 
 **Land on the first warning.** Amber appears after one continuous second at or below 3.2 V. Red appears immediately at or below 3.0 V. The highest alert stays visible through voltage rebound until the radio session ends. Reconnecting clears the alert history. The warnings are visual only and never change throttle.
 
