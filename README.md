@@ -38,6 +38,14 @@ green, move once to the finish mark within ten seconds. Hold there until saved.
 On macOS, listen for “Hold still”, “Move forward”, “Hold still” and “Done. Saved.” before returning. V toggles speech between runs. Check audio before moving.
 Space cancels. Esc closes. A telemetry gap over half a second cancels the run.
 
+The live diagnostic row shows the current motion byte and the fraction of
+samples equal to 0xB0 over the last two seconds. A stationary sensor can
+report 0x30. XY speed above 0.5 m/s is highlighted as a bench heuristic.
+The reset counter counts Kalman out-of-bounds console messages received
+since connection, including possible buffered messages. Neither indicator
+certifies flight readiness. CSV files include motion.motion in decimal
+(blank when unavailable) and reset_messages_seen.
+
 Four synchronized plots show sampled sensor X/Y counts, surface quality
 (`motion.squal`, raw units, unavailable on some firmware), estimated velocity
 and displacement. The preview scrolls until the move cue. The plots freeze at

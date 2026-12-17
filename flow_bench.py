@@ -23,6 +23,7 @@ FIELDS = (
     "stateEstimate.vy",
     "motion.squal",
     "pm.batteryLevel",
+    "motion.motion",
 )
 URI = "radio://0/80/2M/E7E7E7E7E7"
 MINT, BLUE, GOLD = "#57e2be", "#82afff", "#ffcb78"
@@ -30,8 +31,10 @@ WHITE, DIM, PANEL = "#eff5fc", "#a2b4c9", "#182638"
 
 
 def configure(log, toc):
-    # 24 bytes with SQUAL and battery level. Keep positions full precision for subtraction.
+    # 25 bytes with SQUAL and battery level. Keep positions full precision for subtraction.
     for name in FIELDS:
+        if name == "motion.motion" and "motion" not in toc.get("motion", {}):
+            continue
         if name == "motion.squal" and "squal" not in toc.get("motion", {}):
             continue
         if name == "pm.batteryLevel" and "batteryLevel" not in toc.get("pm", {}):
@@ -42,6 +45,25 @@ def configure(log, toc):
             log.add_variable(name)
 
 
+def diagnostics(history, now):
+    if not history or now - history[-1][0] >= 0.5:
+        return "—", "—", "No live data", DIM
+    row = history[-1]
+    recent = [r for r in history if r[0] > now - 2]
+    flag = "Unavailable"
+    if row[13] is not None:
+        ratio = sum(r[13] == 0xB0 for r in recent) / len(recent)
+        flag = f"0x{row[13]:02X}   ·   {ratio:.0%} B0"
+    speed = math.hypot(row[9], row[10])
+    if row[14]:
+        status, color = f"Reset messages: {row[14]}", GOLD
+    elif speed > 0.5:
+        status, color = "High bench speed", GOLD
+    else:
+        status, color = "No resets seen", DIM
+    return flag, f"{speed:.2f} m/s", status, color
+
+
 def stream(uri, events, stop):
     try:
         import cflib.crtp
@@ -50,7 +72,15 @@ def stream(uri, events, stop):
         from cflib.crazyflie.log import LogConfig
 
         cflib.crtp.init_drivers()
-        with SyncCrazyflie(uri, cf=Crazyflie(rw_cache=str(WORK_DIR / "cache"))) as link:
+        drone = Crazyflie(rw_cache=str(WORK_DIR / "cache"))
+        resets = 0
+
+        def console(line):
+            nonlocal resets
+            resets += line.count("ESTKALMAN: State out of bounds, resetting")
+
+        drone.console.receivedChar.add_callback(console)
+        with SyncCrazyflie(uri, cf=drone) as link:
             link.wait_for_params()
             cf = link.cf
             if not int(cf.param.get_value("deck.bcFlow2")):
@@ -60,7 +90,7 @@ def stream(uri, events, stop):
             cf.log.add_config(log)
 
             def receive(ts, data, config):
-                events.put((time.monotonic(), ts, *(data.get(k) for k in FIELDS)))
+                events.put((time.monotonic(), ts, *(data.get(k) for k in FIELDS), resets))
 
             log.data_received_cb.add_callback(receive)
             log.error_cb.add_callback(lambda _, msg: events.put(str(msg)))
@@ -103,7 +133,7 @@ def save(rows, cue, target, demo):
     with path.open("x", newline="") as f:
         out = csv.writer(f)
         out.writerow(
-            ["cue_seconds", "phase", "target_m", "host_monotonic", "drone_ms", *FIELDS]
+            ["cue_seconds", "phase", "target_m", "host_monotonic", "drone_ms", *FIELDS, "reset_messages_seen"]
         )
         for row in rows:
             t = row[0] - cue
@@ -202,6 +232,8 @@ def main():
                     0.018 * math.cos(6 * u) if 0 < u < 1 else 0,
                     int(58 + 9 * math.sin(now * 2)),
                     60,
+                    0xB0 if 0 < u < 1 else 0x30,
+                    0,
                 )
             )
         while not events.empty():
@@ -211,6 +243,8 @@ def main():
                 continue
             if active and row[0] - latest[0] > 0.5:
                 message, active = "Recording canceled · telemetry gap", False
+            if latest and row[0] - latest[0] >= 0.5:
+                history.clear()
             latest = row
             history.append(row)
             if active:
@@ -334,8 +368,8 @@ def main():
             )
         for i, key in enumerate(["HEIGHT", "RAW FLOW X / Y", "YAW", "BATTERY"]):
             x = 28 + i * 224
-            box((x, 210, 212, 88))
-            label(x + 16, 223, key, 14, DIM, True)
+            box((x, 210, 212, 60))
+            label(x + 16, 215, key, 14, DIM, True)
             value = "—"
             if ready:
                 value = [
@@ -344,7 +378,14 @@ def main():
                     f"{latest[4]:.1f}°",
                     battery_text(latest[8], latest[12]),
                 ][i]
-            label(x + 16, 248, value, 21 if i == 3 else 25, WHITE, True)
+            label(x + 16, 235, value, 21, WHITE, True)
+        flag, speed, status, color = diagnostics(history if ready else [], now)
+        label(29, 279, "Motion · 2 s", 15, DIM)
+        label(129, 279, flag, 15, WHITE, True)
+        label(331, 279, "XY speed", 15, DIM)
+        label(414, 279, speed, 15, GOLD if ready and math.hypot(*latest[9:11]) > 0.5 else WHITE, True)
+        label(565, 279, "Estimator", 15, DIM)
+        label(650, 279, status, 15, color, True)
         # Live preview scrolls until the cue. Completed runs stay visible.
         fixed = bool(points)
         view = rows[-len(points) :] if fixed else list(history) if ready else []

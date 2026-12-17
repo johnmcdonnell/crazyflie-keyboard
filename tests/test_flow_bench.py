@@ -22,13 +22,15 @@ class FlowTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as d,
             patch.object(bench, "WORK_DIR", Path(d)),
         ):
-            samples = [(t, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20) for t in (1, 5, 15, 17)]
+            samples = [(t, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 176, 2) for t in (1, 5, 15, 17)]
             name = bench.save(samples, 5, 1.8288, True)
             with (Path(d) / name).open() as src:
                 rows = list(csv.DictReader(src))
             self.assertEqual(
                 [r["phase"] for r in rows], ["hold", "move", "settle", "done"]
             )
+            self.assertEqual(rows[0]["motion.motion"], "176")
+            self.assertEqual(rows[0]["reset_messages_seen"], "2")
             self.assertEqual(rows[0]["pm.batteryLevel"], "20")
             self.assertEqual(rows[0]["motion.deltaY"], "7")
             self.assertEqual(rows[0]["motion.squal"], "11")
@@ -49,9 +51,9 @@ class FlowTest(unittest.TestCase):
 
         for present in (True, False):
             log = LogConfig("Test", 50)
-            bench.configure(log, {"motion": {"squal": 1}, "pm": {"batteryLevel": 1}} if present else {})
+            bench.configure(log, {"motion": {"squal": 1, "motion": 1}, "pm": {"batteryLevel": 1}} if present else {})
             self.assertEqual(
-                len(log.variables) + len(log.default_fetch_as), 9 + 2 * present
+                len(log.variables) + len(log.default_fetch_as), 9 + 3 * present
             )
 
     @patch("flow_bench.shutil.which", return_value="/usr/bin/say")
@@ -67,3 +69,14 @@ class FlowTest(unittest.TestCase):
         voice.enabled = False
         voice.announce("hold")
         self.assertEqual(speak.call_count, 4)
+
+    def test_live_diagnostics(self):
+        def row(t, flag, resets=0):
+            return (t, *([0]*8), 3, 4, 60, 70, flag, resets)
+        rows = [row(1,48), row(2,48), row(3,176)]
+        flag, speed, status, color = bench.diagnostics(rows, 3)
+        self.assertEqual((flag, speed), ("0xB0   ·   50% B0", "5.00 m/s"))
+        self.assertEqual(color, bench.GOLD)
+        self.assertEqual(bench.diagnostics(rows, 3.5)[2], "No live data")
+        self.assertEqual(bench.diagnostics([row(3,None,2)],3)[0], "Unavailable")
+        self.assertEqual(bench.diagnostics([row(3,48,2)],3)[2], "Reset messages: 2")
